@@ -1104,6 +1104,19 @@ contains
           qfields_mod(:,:,ixy_inner)=qfields_in(:,:,ixy_inner)+dqfields(:,:,ixy_inner)
        end if
 
+       !------------------------------------------------------
+       ! Moist heat capacity
+       !------------------------------------------------------
+       do k = 1, nz
+          cpm(k,ixy_inner) = cpd + cpv_cpm*qfields_mod(k,i_qv,ixy_inner)       &
+               + cl_cpm*(qfields_mod(k,i_ql,ixy_inner) + qfields_mod(k,i_qr,ixy_inner))
+          if (.not. l_warm) then
+             cpm(k,ixy_inner) = cpm(k,ixy_inner) + ci_cpm*(                    &
+                  qfields_mod(k,i_qi,ixy_inner) + qfields_mod(k,i_qs,ixy_inner)&
+                  + qfields_mod(k,i_qg,ixy_inner))
+          end if
+       end do
+
        if (.not. l_passive) then
           call tidy_qin(ixy_inner, qfields_mod(:,:,ixy_inner), cpm(:,ixy_inner))
        end if

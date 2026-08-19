@@ -25,7 +25,8 @@ module micro_main
        i_cfl, i_cfr, i_cfi, i_cfs, i_cfg, l_reisner_graupel_embryo
 ! use mphys_switches, only: l_rain,
   use passive_fields, only: rexner, min_dz
-  use mphys_constants, only: cp, Lv
+  use mphys_constants, only: cpd => cp, Lv, Tm
+  use casim_cpm_mod, only: cpv_cpm, cl_cpm, ci_cpm
   use distributions, only: query_distributions, initialise_distributions, dist_lambda, dist_mu, dist_n0, dist_lams
   use passive_fields, only: initialise_passive_fields, set_passive_fields, TdegK, rhcrit_1d
   use autoconversion, only: raut
@@ -96,9 +97,10 @@ module micro_main
   real(wp), allocatable :: dqfields(:,:,:), qfields(:,:,:), tend(:,:,:)
   real(wp), allocatable :: daerofields(:,:,:), aerofields(:,:,:), aerosol_tend(:,:,:)
   real(wp), allocatable :: cffields(:,:,:) !cloudfraction fields
+  real(wp), allocatable :: cpm(:,:)
 
 !$OMP THREADPRIVATE(precip, dqfields, qfields, cffields, tend,                   &
-!$OMP               daerofields, aerofields, aerosol_tend)
+!$OMP               daerofields, aerofields, aerosol_tend, cpm)
 
   type(process_rate), allocatable :: procs(:,:,:)
   type(process_rate), allocatable :: aerosol_procs(:,:,:)
@@ -231,6 +233,8 @@ contains
     allocate(tend_temp(nz,nq))
     allocate(cffields(nz,5, nxy_inner)) !5 'cloud' fractions
     cffields=ZERO_REAL_WP
+    allocate(cpm(nz, nxy_inner))
+    cpm=ZERO_REAL_WP
 
     ! Allocate aerosol storage
     if (aerosol_option > 0) then
@@ -364,6 +368,7 @@ contains
     deallocate(tend_temp)
     deallocate(precondition)
     deallocate(cffields)
+    deallocate(cpm)
 
     ! aerosol fields
     if (l_process) call deallocate_procs(nxy_inner, aerosol_procs)
@@ -509,6 +514,7 @@ contains
                 dbz_s_c(nz),   dbz_l_c(nz), dbz_r_c(nz)
 
     INTEGER :: kc ! Casim Z-level
+    real(wp) :: T_diag, cpm_k, Lv_full
 
     INTEGER(KIND=jpim), PARAMETER :: zhook_in  = 0
     INTEGER(KIND=jpim), PARAMETER :: zhook_out = 1
@@ -770,7 +776,8 @@ contains
 
            if ( casdiags % l_radar ) then
 
-              call tidy_qin(ixy_inner, qfields(:,:,ixy_inner))  !check this is conserving. If i do this here do we need a tidy_ain?
+              !check this is conserving. If i do this here do we need a tidy_ain?
+              call tidy_qin(ixy_inner, qfields(:,:,ixy_inner), cpm(:,ixy_inner))
               call casim_reflec(ixy_inner, nz, nq, rho(k_start:k_end,i,j), qfields(:,:,ixy_inner), cffields(:,:,ixy_inner),  &
                                dbz_tot_c, dbz_g_c, dbz_i_c,                      &
                                dbz_s_c,   dbz_l_c, dbz_r_c  )
@@ -787,8 +794,11 @@ contains
            if ( casdiags % l_tendency_dg ) then
               DO k = k_start, k_end
                  kc = k - k_start + 1
+                 T_diag = qfields(kc,i_th,ixy_inner) / rexner(kc,ixy_inner)
+                 cpm_k = cpm(kc,ixy_inner)
+                 Lv_full = Lv - (cl_cpm - cpv_cpm)*(T_diag - Tm)
                  casdiags % dth_cond_evap(i,j,k) = procs(cloud_params%i_1m,i_cond%id,ixy_inner)%column_data(kc) * &
-                                                   Lv/cp * rexner(kc,ixy_inner)
+                                                   Lv_full/cpm_k * rexner(kc,ixy_inner)
                  casdiags % dqv_cond_evap(i,j,k) = -(procs(cloud_params%i_1m,i_cond%id,ixy_inner)%column_data(kc))
                  casdiags % dth_total(i,j,k) = tend(kc,i_th,ixy_inner)
                  casdiags % dqv_total(i,j,k) = tend(kc,i_qv,ixy_inner)
@@ -1094,8 +1104,21 @@ contains
           qfields_mod(:,:,ixy_inner)=qfields_in(:,:,ixy_inner)+dqfields(:,:,ixy_inner)
        end if
 
+       !------------------------------------------------------
+       ! Moist heat capacity
+       !------------------------------------------------------
+       do k = 1, nz
+          cpm(k,ixy_inner) = cpd + cpv_cpm*qfields_mod(k,i_qv,ixy_inner)       &
+               + cl_cpm*(qfields_mod(k,i_ql,ixy_inner) + qfields_mod(k,i_qr,ixy_inner))
+          if (.not. l_warm) then
+             cpm(k,ixy_inner) = cpm(k,ixy_inner) + ci_cpm*(                    &
+                  qfields_mod(k,i_qi,ixy_inner) + qfields_mod(k,i_qs,ixy_inner)&
+                  + qfields_mod(k,i_qg,ixy_inner))
+          end if
+       end do
+
        if (.not. l_passive) then
-          call tidy_qin(ixy_inner, qfields_mod(:,:,ixy_inner))
+          call tidy_qin(ixy_inner, qfields_mod(:,:,ixy_inner), cpm(:,ixy_inner))
        end if
 
        !---------------------------------------------------------------
@@ -1424,7 +1447,8 @@ contains
              if (pswitch%l_phomc) then
                 call ihom_droplets(ixy_inner, step_length, nz,                 &
                   l_Tcold(:,ixy_inner), qfields(:,:,ixy_inner), aeroact,       &
-                  dustliq, procs(:,:,ixy_inner), aerosol_procs(:,:,ixy_inner))
+                  dustliq, procs(:,:,ixy_inner), aerosol_procs(:,:,ixy_inner), &
+                  cpm(:,ixy_inner))
              endif
           
           !------------------------------------------------------
@@ -1562,7 +1586,7 @@ contains
          call sum_procs(ixy_inner, step_length, nz, procs(:,:,ixy_inner),      &
            tend(:,:,ixy_inner), (/i_praut, i_pracw, i_pracr, i_prevp/),        &
            l_thermalexchange=.true., qfields=qfields(:,:,ixy_inner),           &
-           l_passive=l_passive)
+           l_passive=l_passive, cpm=cpm(:,ixy_inner))
 
 
          if (.not. l_warm_loc) then
@@ -1572,25 +1596,27 @@ contains
                 i_gacw, i_gacr, i_gaci, i_gacs, i_ihal, i_iics, i_idps,  i_gshd, i_sbrk,&
                 i_saut, i_sagg, i_isub, i_ssub, i_gsub/),        &
                 l_thermalexchange=.true., qfields=qfields(:,:,ixy_inner),&
-                l_passive=l_passive, i_thirdmoment=2)
+                l_passive=l_passive, i_thirdmoment=2, cpm=cpm(:,ixy_inner))
            else
              call sum_procs(ixy_inner, step_length, nz, procs(:,:,ixy_inner), tend(:,:,ixy_inner),      &
                 (/i_idep, i_sdep, i_gdep, i_iacw, i_sacr, i_sacw, i_saci, i_raci,&
                 i_gacw, i_gacr, i_gaci, i_ihal, i_iics, i_idps, i_gshd, i_sbrk,&
                 i_saut, i_sagg, i_isub, i_ssub, i_gsub/),        &
                 l_thermalexchange=.true., qfields=qfields(:,:,ixy_inner),&
-                l_passive=l_passive, i_thirdmoment=2)
+                l_passive=l_passive, i_thirdmoment=2, cpm=cpm(:,ixy_inner))
            end if
 
             call sum_procs(ixy_inner, step_length, nz, procs(:,:,ixy_inner),   &
                  tend(:,:,ixy_inner),                                          &
                  (/i_inuc, i_imlt, i_smlt, i_gmlt, i_homr, i_homc/),           &
                  l_thermalexchange=.true., qfields=qfields(:,:,ixy_inner),     &
-                 l_passive=l_passive)
+                 l_passive=l_passive, cpm=cpm(:,ixy_inner))
          end if
 
          call update_q(qfields_mod(:,:,ixy_inner), qfields(:,:,ixy_inner),     &
-                                          tend(:,:,ixy_inner), l_fixneg=.true.)
+                                          tend(:,:,ixy_inner),                 &
+                                          l_fixneg=.true.,                     &
+                                          cpm=cpm(:,ixy_inner))
 
          if (l_process) then
              call ensure_positive_aerosol(nz, step_length,                     &
@@ -1613,7 +1639,7 @@ contains
 
             call update_q(aerofields_mod(:,:,ixy_inner),                       &
                  aerofields(:,:,ixy_inner), aerosol_tend(:,:,ixy_inner),       &
-                 l_aerosol=.true.,l_fixneg=.true.)
+                 cpm(:,ixy_inner), l_aerosol=.true.,l_fixneg=.true.)
 
             !-------------------------------
             ! Re-Derive aerosol distribution
@@ -1652,18 +1678,18 @@ contains
                call condevp(ixy_inner, step_length, nz, qfields(:,:,ixy_inner),&
                     procs(:,:,ixy_inner), aerophys, aerochem, aeroact,         &
                     dustphys, dustchem, dustliq,                               &
-                    aerosol_procs(:,:,ixy_inner), rhcrit_1d)
+                    aerosol_procs(:,:,ixy_inner), rhcrit_1d, cpm(:,ixy_inner))
                !-------------------------------
                ! Collect terms we have so far
                !-------------------------------
                call sum_procs(ixy_inner, step_length, nz, procs(:,:,ixy_inner),&
                     tend(:,:,ixy_inner), (/i_cond/),                           &
                     l_thermalexchange=.true., qfields=qfields(:,:,ixy_inner),  &
-                    l_passive=l_passive)
+                    l_passive=l_passive, cpm=cpm(:,ixy_inner))
 
                call update_q(qfields_mod(:,:,ixy_inner),                       &
                     qfields(:,:,ixy_inner), tend(:,:,ixy_inner),               &
-                    l_fixneg=.true.)
+                    l_fixneg=.true., cpm=cpm(:,ixy_inner))
             end if ! pswitch%l_pcond
 
             !---------------------------------------------------------------
@@ -1688,7 +1714,7 @@ contains
 
                call update_q(aerofields_mod(:,:,ixy_inner),                    &
                     aerofields(:,:,ixy_inner), aerosol_tend(:,:,ixy_inner),    &
-                    l_aerosol=.true.)
+                    cpm(:,ixy_inner), l_aerosol=.true.)
 
                !-------------------------------
                ! Re-Derive aerosol distribution
@@ -1920,7 +1946,7 @@ contains
 
                   call update_q(qfields_mod(:,:,ixy_inner),                    &
                        qfields(:,:,ixy_inner), tend(:,:,ixy_inner),            &
-                       l_fixneg=.true.)
+                       l_fixneg=.true., cpm=cpm(:,ixy_inner))
 
                   if (l_process) then
                      if (l_warm) then
@@ -1933,7 +1959,8 @@ contains
                              aerosol_tend(:,:,ixy_inner), (/i_asedr, i_asedl/))
                         call update_q(aerofields_mod(:,:,ixy_inner),           &
                              aerofields(:,:,ixy_inner),                        &
-                             aerosol_tend(:,:,ixy_inner), l_aerosol=.true.)
+                             aerosol_tend(:,:,ixy_inner), cpm(:,ixy_inner),    &
+                             l_aerosol=.true.)
                     else ! not l_warm - includes ice procs
                         call ensure_positive_aerosol(nz, step_length,          &
                              aerofields(:,:,ixy_inner),                        &
@@ -1945,7 +1972,8 @@ contains
                              (/i_asedr, i_asedl,i_dsedi, i_dseds, i_dsedg/) )
                         call update_q(aerofields_mod(:,:,ixy_inner),           &
                              aerofields(:,:,ixy_inner),                        &
-                             aerosol_tend(:,:,ixy_inner), l_aerosol=.true.)
+                             aerosol_tend(:,:,ixy_inner), cpm(:,ixy_inner),    &
+                             l_aerosol=.true.)
                     end if ! l_warm
                   end if ! l_process
 
@@ -2013,7 +2041,7 @@ contains
 
                      call update_q(qfields_mod(:,:,ixy_inner),                 &
                           qfields(:,:,ixy_inner), tend(:,:,ixy_inner),         &
-                          l_fixneg=.true.)
+                          l_fixneg=.true., cpm=cpm(:,ixy_inner))
 
                      if (l_process) then
                         call sum_aprocs(sed_length, nz,                        &
@@ -2021,7 +2049,8 @@ contains
                              aerosol_tend(:,:,ixy_inner), (/i_asedl/) )
                         call update_q(aerofields_mod(:,:,ixy_inner),           &
                              aerofields(:,:,ixy_inner),                        &
-                             aerosol_tend(:,:,ixy_inner), l_aerosol=.true.)
+                             aerosol_tend(:,:,ixy_inner), cpm(:,ixy_inner),    &
+                             l_aerosol=.true.)
                      endif
                      ! !-------------------------------
                      ! ! Reset process rates if they
@@ -2079,14 +2108,15 @@ contains
                           (/i_psedr/), qfields=qfields(:,:,ixy_inner))
                      call update_q(qfields_mod(:,:,ixy_inner),                 &
                           qfields(:,:,ixy_inner), tend(:,:,ixy_inner),         &
-                          l_fixneg=.true.)
+                          l_fixneg=.true., cpm=cpm(:,ixy_inner))
                      if (l_process) then
                         call sum_aprocs(sed_length, nz,                        &
                              aerosol_procs(:,:,ixy_inner),                     &
                              aerosol_tend(:,:,ixy_inner), (/i_asedr, i_asedl/))
                         call update_q(aerofields_mod(:,:,ixy_inner),           &
                              aerofields(:,:,ixy_inner),                        &
-                             aerosol_tend(:,:,ixy_inner), l_aerosol=.true.)
+                             aerosol_tend(:,:,ixy_inner), cpm(:,ixy_inner),    &
+                             l_aerosol=.true.)
                      end if
                      !-------------------------------
                      ! Reset process rates if they
@@ -2149,14 +2179,15 @@ contains
                              (/i_psedi/), qfields=qfields(:,:,ixy_inner))
                         call update_q(qfields_mod(:,:,ixy_inner),              &
                              qfields(:,:,ixy_inner), tend(:,:,ixy_inner),      &
-                             l_fixneg=.true.)
+                             l_fixneg=.true., cpm=cpm(:,ixy_inner))
                         if (l_process) then
                            call sum_aprocs(sed_length, nz,                     &
                                 aerosol_procs(:,:,ixy_inner),                  &
                                 aerosol_tend(:,:,ixy_inner), (/i_dsedi/))
                            call update_q(aerofields_mod(:,:,ixy_inner),        &
                                 aerofields(:,:,ixy_inner),                     &
-                                aerosol_tend(:,:,ixy_inner), l_aerosol=.true.)
+                                aerosol_tend(:,:,ixy_inner), cpm(:,ixy_inner), &
+                                l_aerosol=.true.)
                         end if
                         !-------------------------------
                         ! Reset process rates if they
@@ -2217,14 +2248,15 @@ contains
                              (/i_pseds/), qfields=qfields(:,:,ixy_inner))
                         call update_q(qfields_mod(:,:,ixy_inner),              &
                              qfields(:,:,ixy_inner), tend(:,:,ixy_inner),      &
-                             l_fixneg=.true.)
+                             l_fixneg=.true., cpm=cpm(:,ixy_inner))
                         if (l_process) then
                            call sum_aprocs(sed_length, nz,                     &
                                 aerosol_procs(:,:,ixy_inner),                  &
                                 aerosol_tend(:,:,ixy_inner), (/i_dseds/) )
                            call update_q(aerofields_mod(:,:,ixy_inner),        &
                                 aerofields(:,:,ixy_inner),                     &
-                                aerosol_tend(:,:,ixy_inner), l_aerosol=.true.)
+                                aerosol_tend(:,:,ixy_inner), cpm(:,ixy_inner), &
+                                l_aerosol=.true.)
                         end if
                         !-------------------------------
                         ! Reset process rates if they
@@ -2284,7 +2316,7 @@ contains
                              (/i_psedg/), qfields=qfields(:,:,ixy_inner))
                         call update_q(qfields_mod(:,:,ixy_inner),              &
                              qfields(:,:,ixy_inner), tend(:,:,ixy_inner),      &
-                             l_fixneg=.true.)
+                             l_fixneg=.true., cpm=cpm(:,ixy_inner))
                         if (l_process) then
                            call sum_aprocs(sed_length_graupel, nz,             &
                                 aerosol_procs(:,:,ixy_inner),                  &
@@ -2292,7 +2324,8 @@ contains
 
                            call update_q(aerofields_mod(:,:,ixy_inner),        &
                                 aerofields(:,:,ixy_inner),                     &
-                                aerosol_tend(:,:,ixy_inner), l_aerosol=.true.)
+                                aerosol_tend(:,:,ixy_inner), cpm(:,ixy_inner), &
+                                l_aerosol=.true.)
                         end if
                         !-------------------------------
                         ! Reset process rates if they
@@ -2398,20 +2431,21 @@ contains
           call qtidy(ixy_inner, step_length, nz, qfields(:,:,ixy_inner),       &
                procs(:,:,ixy_inner), aerofields(:,:,ixy_inner), aeroact,       &
                dustact, aeroice, dustliq , aerosol_procs(:,:,ixy_inner),       &
-               i_tidy2, i_atidy2, l_negonly=l_tidy_negonly)
+               i_tidy2, i_atidy2, cpm(:,ixy_inner), l_negonly=l_tidy_negonly)
 
           call sum_procs(ixy_inner, step_length, nz,                           &
                procs(:,:,ixy_inner), tend(:,:,ixy_inner), (/i_tidy2/),         &
                qfields=qfields(:,:,ixy_inner), l_passive=l_passive)
 
-          call update_q(qfields_mod(:,:,ixy_inner), qfields(:,:,ixy_inner), tend(:,:,ixy_inner))
+          call update_q(qfields_mod(:,:,ixy_inner), qfields(:,:,ixy_inner),    &
+                        tend(:,:,ixy_inner), cpm=cpm(:,ixy_inner))
 
           if (l_process) then
              call sum_aprocs(step_length, nz, aerosol_procs(:,:,ixy_inner),    &
                   aerosol_tend(:,:,ixy_inner), (/i_atidy2/) )
              call update_q(aerofields_mod(:,:,ixy_inner),                      &
                   aerofields(:,:,ixy_inner), aerosol_tend(:,:,ixy_inner),      &
-                  l_aerosol=.true.)
+                  cpm(:,ixy_inner), l_aerosol=.true.)
           end if
        end if
 
@@ -2465,7 +2499,7 @@ contains
 
   end subroutine microphysics_common
 
-  subroutine update_q(qfields_in, qfields, tend, l_aerosol, l_fixneg)
+  subroutine update_q(qfields_in, qfields, tend, cpm, l_aerosol, l_fixneg)
 
     USE yomhook, ONLY: lhook, dr_hook
     USE parkind1, ONLY: jprb, jpim
@@ -2475,10 +2509,11 @@ contains
     real(wp), intent(in) :: qfields_in(:,:)
     real(wp), intent(inout) :: qfields(:,:)
     real(wp), intent(in) :: tend(:,:)
+    real(wp), intent(inout) :: cpm(:)
     logical, intent(in), optional :: l_aerosol ! flag to indicate updating of aerosol
     logical, intent(in), optional :: l_fixneg  ! Flag to use cludge to bypass negative/zero numbers
     integer :: k, iqx
-    logical :: l_fix
+    logical :: l_fix, l_is_aerosol
 
     character(len=*), parameter :: RoutineName='UPDATE_Q'
 
@@ -2494,13 +2529,16 @@ contains
     l_fix=.false.
     if (present(l_fixneg)) l_fix=l_fixneg
 
+    l_is_aerosol=.false.
+    if (present(l_aerosol)) l_is_aerosol=l_aerosol
+
     do iqx=1, ubound(tend,2)
        do k=lbound(tend,1), ubound(tend,1)
           qfields(k,iqx)=qfields_in(k,iqx)+tend(k,iqx)
        END DO
     END DO
 
-     if (.not. present(l_aerosol) .and. l_fix) then
+    if (.not. l_is_aerosol .and. l_fix) then
       !quick lem fixes  - this code should never be used ?
         do iqx=1, ubound(tend,2)
           do k=lbound(tend,1), ubound(tend,1)
@@ -2529,6 +2567,17 @@ contains
              end if
           end do
        end do
+    end if
+
+    if (.not. l_is_aerosol) then
+      do k=lbound(qfields,1), ubound(qfields,1)
+        cpm(k) = cpd + cpv_cpm*qfields(k,i_qv)                                 &
+                     + cl_cpm*(qfields(k,i_ql) + qfields(k,i_qr))
+        if (.not. l_warm) then
+          cpm(k) = cpm(k) + ci_cpm*(qfields(k,i_qi) + qfields(k,i_qs) +        &
+                                    qfields(k,i_qg))
+        end if
+      end do
     end if
 
     IF (lhook) CALL dr_hook(ModuleName//':'//RoutineName,zhook_out,zhook_handle)

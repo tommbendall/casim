@@ -18,8 +18,7 @@ module mphys_tidy
        i_qstart, i_nstart, i_m3start,                                          &
        l_separate_rain, l_tidy_conserve_E, l_tidy_conserve_q,                  &
        l_passivenumbers, l_passivenumbers_ice
-  use mphys_constants, only: Lv, Ls, Tm
-  use casim_cpm_mod,   only: cpv_cpm, cl_cpm, ci_cpm
+  use casim_cpm_mod,   only: cpv_cpm, cl_cpm, ci_cpm, L_con_0, L_sub_0
   use qsat_funs, only: qisaturation
   use mphys_parameters, only: hydro_params
   use mphys_die, only: throw_mphys_error, bad_values, warn, std_msg
@@ -189,7 +188,7 @@ contains
     logical :: an11_reset, an12_reset
 
     real(wp) :: dmass, dnumber
-    real(wp) :: T, Lv_full, Ls_full
+    real(wp) :: T, L_con, L_sub
 
     logical :: l_qsig(0:ntotalq), l_qpos, l_qsmall, l_qsneg(0:ntotalq)
     !    l_qpos: q variable is positive
@@ -216,8 +215,8 @@ contains
     
     do k = 1, nz
     T = qfields(k,i_th) * exner(k,ixy_inner)
-    Lv_full = Lv - (cl_cpm - cpv_cpm)*(T - Tm)
-    Ls_full = Ls - (ci_cpm - cpv_cpm)*(T - Tm)
+    L_con = L_con_0 - (cl_cpm - cpv_cpm)*T
+    L_sub = L_sub_0 - (ci_cpm - cpv_cpm)*T
     nr_reset=.false.
     m3r_reset=.false.
     qi_reset=.false.
@@ -409,7 +408,7 @@ contains
         cpm(k) = cpm(k) + (cpv_cpm - cl_cpm)*qfields(k,i_ql)
       end if
       if (l_tidy_conserve_E) then
-        procs(i_th,i_proc%id)%column_data(k) = -Lv_full*dmass/cpm(k)/exner(k,ixy_inner)
+        procs(i_th,i_proc%id)%column_data(k) = -L_con*dmass/cpm(k)/exner(k,ixy_inner)
       end if
       if (l_2mc) then
         dnumber=qfields(k, i_nl)/dt
@@ -450,7 +449,7 @@ contains
       end if
       if (l_tidy_conserve_E) then
         procs(i_th,i_proc%id)%column_data(k) =                                 &
-          procs(i_th,i_proc%id)%column_data(k) - Lv_full*dmass/cpm(k)/exner(k,ixy_inner)
+          procs(i_th,i_proc%id)%column_data(k) - L_con*dmass/cpm(k)/exner(k,ixy_inner)
       end if
       if (l_2mr) then
         dnumber=qfields(k, i_nr)/dt
@@ -502,7 +501,7 @@ contains
         end if
         if (l_tidy_conserve_E) then
           procs(i_th,i_proc%id)%column_data(k)                                 &
-            = procs(i_th,i_proc%id)%column_data(k) - Ls_full*dmass/cpm(k)/exner(k,ixy_inner)
+            = procs(i_th,i_proc%id)%column_data(k) - L_sub*dmass/cpm(k)/exner(k,ixy_inner)
         end if
         if (l_2mi) then
           dnumber=qfields(k, i_ni)/dt
@@ -539,7 +538,7 @@ contains
         end if
         if (l_tidy_conserve_E) then
           procs(i_th,i_proc%id)%column_data(k)                                 &
-            = procs(i_th,i_proc%id)%column_data(k) - Ls_full*dmass/cpm(k)/exner(k,ixy_inner)
+            = procs(i_th,i_proc%id)%column_data(k) - L_sub*dmass/cpm(k)/exner(k,ixy_inner)
         end if
         if (l_2ms) then
           dnumber=qfields(k, i_ns)/dt
@@ -579,7 +578,7 @@ contains
         end if
         if (l_tidy_conserve_E) then
           procs(i_th,i_proc%id)%column_data(k)                                 &
-            = procs(i_th,i_proc%id)%column_data(k) - Ls_full*dmass/cpm(k)/exner(k,ixy_inner)
+            = procs(i_th,i_proc%id)%column_data(k) - L_sub*dmass/cpm(k)/exner(k,ixy_inner)
         end if
         if (l_2mg) then
           dnumber=qfields(k, i_ng)/dt
@@ -685,7 +684,7 @@ contains
     logical :: qi_reset, ni_reset, qs_reset, ns_reset, m3s_reset
     logical :: qg_reset, ng_reset, m3g_reset
     integer :: k
-    real(wp) :: T, Lv_full, Ls_full
+    real(wp) :: T, L_con, L_sub
 
     INTEGER(KIND=jpim), PARAMETER :: zhook_in  = 0
     INTEGER(KIND=jpim), PARAMETER :: zhook_out = 1
@@ -708,8 +707,8 @@ contains
 
     do k=1, ubound(qfields,1)
       T = qfields(k,i_th) * exner(k,ixy_inner)
-      Lv_full = Lv - (cl_cpm - cpv_cpm)*(T - Tm)
-      Ls_full = Ls - (ci_cpm - cpv_cpm)*(T - Tm)
+      L_con = L_con_0 - (cl_cpm - cpv_cpm)*T
+      L_sub = L_sub_0 - (ci_cpm - cpv_cpm)*T
       nl_reset=.false.
       nr_reset=.false.
       m3r_reset=.false.
@@ -787,7 +786,7 @@ contains
           cpm(k) = cpm(k) + (cpv_cpm - cl_cpm)*qfields(k,i_ql)
         end if
         if (l_tidy_conserve_E) then
-          qfields(k,i_th) = qfields(k,i_th)-Lv_full/cpm(k)*qfields(k,i_ql)/exner(k,ixy_inner)
+          qfields(k,i_th) = qfields(k,i_th)-L_con/cpm(k)*qfields(k,i_ql)/exner(k,ixy_inner)
         end if
         qfields(k,i_ql)=0.0
         if (l_2mc) then
@@ -801,7 +800,7 @@ contains
           cpm(k) = cpm(k) + (cpv_cpm - cl_cpm)*qfields(k,i_qr)
         end if
         if (l_tidy_conserve_E) then
-          qfields(k,i_th)=qfields(k,i_th) - Lv_full/cpm(k)*qfields(k,i_qr)/exner(k,ixy_inner)
+          qfields(k,i_th)=qfields(k,i_th) - L_con/cpm(k)*qfields(k,i_qr)/exner(k,ixy_inner)
         end if
         qfields(k,i_qr)=0.0
         if (l_2mr) then
@@ -818,7 +817,7 @@ contains
           cpm(k) = cpm(k) + (cpv_cpm - ci_cpm)*qfields(k,i_qi)
         end if
         if (l_tidy_conserve_E) then
-          qfields(k,i_th) = qfields(k,i_th) - Ls_full/cpm(k)*qfields(k,i_qi)/exner(k,ixy_inner)
+          qfields(k,i_th) = qfields(k,i_th) - L_sub/cpm(k)*qfields(k,i_qi)/exner(k,ixy_inner)
         end if
         qfields(k,i_qi)=0.0
         if (l_2mi) then
@@ -832,7 +831,7 @@ contains
           cpm(k) = cpm(k) + (cpv_cpm - ci_cpm)*qfields(k,i_qs)
         end if
         if (l_tidy_conserve_E) then
-          qfields(k,i_th) = qfields(k,i_th) - Ls_full/cpm(k)*qfields(k,i_qs)/exner(k,ixy_inner)
+          qfields(k,i_th) = qfields(k,i_th) - L_sub/cpm(k)*qfields(k,i_qs)/exner(k,ixy_inner)
         end if
         qfields(k,i_qs)=0.0
         if (l_2ms) then
@@ -849,7 +848,7 @@ contains
           cpm(k) = cpm(k) + (cpv_cpm - ci_cpm)*qfields(k,i_qg)
         end if
         if (l_tidy_conserve_E) then
-          qfields(k,i_th) = qfields(k,i_th) - Ls_full/cpm(k)*qfields(k,i_qg)/exner(k,ixy_inner)
+          qfields(k,i_th) = qfields(k,i_th) - L_sub/cpm(k)*qfields(k,i_qg)/exner(k,ixy_inner)
         end if
         qfields(k,i_qg)=0.0
         if (l_2mg) then

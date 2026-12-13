@@ -6,8 +6,8 @@ module homogeneous
        , isol, i_am4, i_am8, active_ice, l_process, l_prf_cfrac
   use process_routines, only: process_rate, i_homr, i_homc, i_dhomc, i_dhomr
   use mphys_parameters, only: rain_params, graupel_params, cloud_params, ice_params, T_hom_freeze
-  use mphys_constants, only:  Ls, Mw, g, Rd, Ru, Lv, Lf, Dv, Rv, Tm
-  use casim_cpm_mod, only: cpv_cpm, cl_cpm, ci_cpm
+  use mphys_constants, only:  Mw, g, Rd, Ru, L_fus_ref, Dv, Rv
+  use casim_cpm_mod, only: cpv_cpm, cl_cpm, ci_cpm, L_con_0, L_fus_0
   use qsat_funs, only: qsaturation, qisaturation
   use thresholds, only: thresh_small, thresh_tidy
   use aerosol_routines, only: aerosol_phys, aerosol_chem, aerosol_active
@@ -209,7 +209,7 @@ contains
 
     real(wp) :: Tk, cap, rhoi, Ei, Ew, bm, Ai, B0, Bis, aw, dnumberi, &
                 ka, min_homog_ni, dniraw, d0_homog
-    real(wp) :: T, cpm_k, Lv_full, Lf_full
+    real(wp) :: T, cpm_k, L_con, L_fus
     logical :: l_use_critical_w = .True.  !ni controlled by w and environmental conditions
     logical :: l_use_ni_limit = .False.   !ni limited to max per timestep
     
@@ -237,12 +237,12 @@ contains
           ql = qfields(k, i_ql)
           T = th*exner(k,ixy_inner)
           cpm_k = cpm(k)
-          Lv_full = Lv - (cl_cpm - cpv_cpm)*(T - Tm)
-          Lf_full = Lf + (cl_cpm - ci_cpm)*(T - Tm)
+          L_con = L_con_0 - (cl_cpm - cpv_cpm)*T
+          L_fus = L_fus_0 - (ci_cpm - cl_cpm)*T
 
           l_condition=(Tc < T_hom_freeze .and. ql > thresh_tidy(i_ql))
           if (l_condition) then
-             dmass=min(ql, cpm_k*(T_hom_freeze - Tc)/Lf_full)/dt
+             dmass=min(ql, cpm_k*(T_hom_freeze - Tc)/L_fus)/dt
              if (cloud_params%l_2m) then    
                 dnumber=dmass*(qfields(k, i_nl))/ql   
                 dnumberi=dnumber ! this will be overwritten if l_use_critical_W is used   
@@ -272,11 +272,11 @@ contains
                    Ew=qsaturation(Tk,pressure(k,ixy_inner)/100.)*pressure(k,ixy_inner)/ &
                         (qsaturation(Tk,pressure(k,ixy_inner)/100.)+0.62198) !vap press over liq [Pa]
                    
-                   bm=1.0/(qv)+Lv_full*Lf_full/(cpm_k*Rv*Tk**2)
-                   Ai=1.0/(rhoi*Lf**2/(ka*Rv*Tk**2)+rhoi*Rv*Tk/(Ei*Dv))
+                   bm=1.0/(qv)+L_con*L_fus/(cpm_k*Rv*Tk**2)
+                   Ai=1.0/(rhoi*L_fus_ref**2/(ka*Rv*Tk**2)+rhoi*Rv*Tk/(Ei*Dv))
                    B0=4.0*pi*cap*rhoi*Ai/rho(k,ixy_inner)
                    Bis=bm*B0*(Ew/Ei-1.0)
-                   aw=g/(Rd*Tk)*(Lv_full*Rd/(cpm_k*Rv*Tk)-1.0)
+                   aw=g/(Rd*Tk)*(L_con*Rd/(cpm_k*Rv*Tk)-1.0)
                    
                    dnumberi=max(w(k,ixy_inner),0.0)*(aw/Bis)/d0_homog  / dt  !convert to a rate
                    dniraw=dnumberi

@@ -25,8 +25,8 @@ module micro_main
        i_cfl, i_cfr, i_cfi, i_cfs, i_cfg, l_reisner_graupel_embryo
 ! use mphys_switches, only: l_rain,
   use passive_fields, only: rexner, min_dz
-  use mphys_constants, only: cpd => cp, Lv, Tm
-  use casim_cpm_mod, only: cpv_cpm, cl_cpm, ci_cpm
+  use mphys_constants, only: cpd => cp
+  use casim_cpm_mod, only: cpv_cpm, cl_cpm, ci_cpm, L_con_0
   use distributions, only: query_distributions, initialise_distributions, dist_lambda, dist_mu, dist_n0, dist_lams
   use passive_fields, only: initialise_passive_fields, set_passive_fields, TdegK, rhcrit_1d
   use autoconversion, only: raut
@@ -514,7 +514,7 @@ contains
                 dbz_s_c(nz),   dbz_l_c(nz), dbz_r_c(nz)
 
     INTEGER :: kc ! Casim Z-level
-    real(wp) :: T_diag, cpm_k, Lv_full
+    real(wp) :: T_diag, cpm_k, L_con
 
     INTEGER(KIND=jpim), PARAMETER :: zhook_in  = 0
     INTEGER(KIND=jpim), PARAMETER :: zhook_out = 1
@@ -796,9 +796,9 @@ contains
                  kc = k - k_start + 1
                  T_diag = qfields(kc,i_th,ixy_inner) / rexner(kc,ixy_inner)
                  cpm_k = cpm(kc,ixy_inner)
-                 Lv_full = Lv - (cl_cpm - cpv_cpm)*(T_diag - Tm)
+                 L_con = L_con_0 - (cl_cpm - cpv_cpm)*T_diag
                  casdiags % dth_cond_evap(i,j,k) = procs(cloud_params%i_1m,i_cond%id,ixy_inner)%column_data(kc) * &
-                                                   Lv_full/cpm_k * rexner(kc,ixy_inner)
+                                                   L_con/cpm_k * rexner(kc,ixy_inner)
                  casdiags % dqv_cond_evap(i,j,k) = -(procs(cloud_params%i_1m,i_cond%id,ixy_inner)%column_data(kc))
                  casdiags % dth_total(i,j,k) = tend(kc,i_th,ixy_inner)
                  casdiags % dqv_total(i,j,k) = tend(kc,i_qv,ixy_inner)

@@ -42,10 +42,10 @@ module mphys_constants
   real(wp) :: mp_eps = 1.6077    ! (Rv/Rd)
   real(wp) :: repsilon = 0.62198 ! 1.0 / mp_eps (matched the UM)
   real(wp) :: Dv = 0.226e-4   ! diffusivity of water vapour in air
-  real(wp), parameter :: Lv = 0.2501e7   ! Latent heat of vapourization
-  real(wp), parameter :: Ls = 0.2835e7   ! Latent heat of sublimation
+  real(wp), parameter :: L_con_ref = 0.2501e7   ! Latent heat of vapourization
+  real(wp), parameter :: L_sub_ref = 0.2835e7   ! Latent heat of sublimation
   real(wp), parameter :: Tm = 273.15     ! Melting point of ice
-  real(wp), parameter :: Lf = Ls - Lv    ! Latent heat of fusion
+  real(wp), parameter :: L_fus_ref = L_sub_ref - L_con_ref    ! Latent heat of fusion
   real(wp) :: ka = 0.243e-1   ! thermal conductivity of air
   real(wp) :: g = 9.8         ! gravitational acceleration ms-2
   real(wp) :: SIGLV=8.0e-02   ! Liquid water-air surface tension [N m-1].

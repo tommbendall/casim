@@ -2,7 +2,7 @@ module aerosol_routines
   use mphys_die, only: throw_mphys_error, warn, std_msg
   use type_aerosol, only: aerosol_phys, aerosol_chem, aerosol_active
   use variable_precision, only: wp
-  use mphys_constants, only: Mw, zetasa, Ru, rhow, g, Lv, mp_eps, cp, Rd, Rv, ka, Dv, pi
+  use mphys_constants, only: Mw, zetasa, Ru, rhow, g, L_con_ref, mp_eps, cp, Rd, Rv, ka, Dv, pi
   use special, only: casim_erfc, erfinv
   use mphys_switches, only: i_am4, i_nl, i_nr, &
        i_am5, i_am7, i_am8, i_am9, i_an11, i_an12, i_ni, i_ns, i_ng, i_ql, &
@@ -733,11 +733,11 @@ contains
     !zetasa = (76.1-(0.155*TC)) * 1e-3
 
     Ak=2.0*Mw*zetasa/(Ru*T*rhow)
-    alpha=g*(Lv/(mp_eps*cp*T)-1)/(T*Rd)
+    alpha=g*(L_con_ref/(mp_eps*cp*T)-1)/(T*Rd)
     es=(100.0*6.1121)*exp((18.678-Tc/(234.5))*Tc/(257.14+Tc))
-    gamma_var=mp_eps*p/es+Lv**2/(Rv*T**2*cp)
+    gamma_var=mp_eps*p/es+L_con_ref**2/(Rv*T**2*cp)
     !Dv = (0.211*((T/273.15)**(1.94))*((100000.)/(p))) / 1.e4
-    bigG=1.0/(rhow*(Rv*T/(es*Dv)+Lv*(Lv/(Rv*T)-1)/(ka*T)))
+    bigG=1.0/(rhow*(Rv*T/(es*Dv)+L_con_ref*(L_con_ref/(Rv*T)-1)/(ka*T)))
     zeta=(2.0/3.0)*Ak*(w*alpha/BigG)**0.5
     rsmax2=0.0
 
@@ -869,11 +869,11 @@ contains
     !zetasa = (76.1-(0.155*TC)) * 1e-3
 
     Ak=2.0*Mw*zetasa/(Ru*T*rhow)
-    alpha=g*(Lv/(mp_eps*cp*T)-1)/(T*Rd)
+    alpha=g*(L_con_ref/(mp_eps*cp*T)-1)/(T*Rd)
     es=(100.0*6.1121)*exp((18.678-Tc/(234.5))*Tc/(257.14+Tc))
-    gamma_var=mp_eps*p/es+Lv**2/(Rv*T**2*cp)
+    gamma_var=mp_eps*p/es+L_con_ref**2/(Rv*T**2*cp)
     !Dv = (0.211*((T/273.15)**(1.94))*((100000.)/(p))) / 1.e4
-    bigG=1.0/(rhow*(Rv*T/(es*Dv)+Lv*(Lv/(Rv*T)-1)/(ka*T)))
+    bigG=1.0/(rhow*(Rv*T/(es*Dv)+L_con_ref*(L_con_ref/(Rv*T)-1)/(ka*T)))
     zeta=(2.0/3.0)*Ak*(w*alpha/BigG)**0.5
     rsmax2=0.0
 

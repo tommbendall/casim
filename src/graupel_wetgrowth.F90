@@ -7,7 +7,7 @@ module graupel_wetgrowth
   use mphys_parameters, only: ice_params, snow_params, graupel_params,   &
        rain_params, T_hom_freeze, DR_melt
   use mphys_switches, only: i_qv, l_kfsm, l_gamma_online, l_prf_cfrac, i_cfg
-  use mphys_constants, only: L_fus_ref, Ka, Cwater, Cice, Dv
+  use mphys_constants, only: L_fus_ref, Ka, Cwater, Cice, Dv, Tm
   use casim_cpm_mod, only: cpv_cpm, cl_cpm, L_con_0
   use thresholds, only: thresh_small, cfliq_small
 

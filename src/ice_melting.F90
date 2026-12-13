@@ -6,7 +6,7 @@ module ice_melting
   use passive_fields, only: TdegC, qws0, rho
   use mphys_parameters, only: ice_params, snow_params, graupel_params, rain_params, DR_melt, hydro_params, ZERO_REAL_WP
   use mphys_switches, only: i_qv, i_am4, i_am7, i_am8, i_am9, l_process, l_gamma_online
-  use mphys_constants, only: L_fus_ref, Ka, Cwater, Cice, Dv
+  use mphys_constants, only: L_fus_ref, Ka, Cwater, Cice, Dv, Tm
   use casim_cpm_mod, only: cpv_cpm, cl_cpm, L_con_0
   use thresholds, only: thresh_tidy
   use m3_incs, only: m3_inc_type2, m3_inc_type3, m3_inc_type4

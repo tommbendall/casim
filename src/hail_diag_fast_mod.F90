@@ -11,7 +11,8 @@ module hail_diagnostic_fast_mod
 
   USE umPrintMgr, ONLY: umPrint, umMessage
 
-  USE mphys_constants, ONLY: pi, Rd, Rv, Lf, Lv, ka, Dv, rho0
+  USE mphys_constants, ONLY: pi, Rd, Rv, ka, Dv, rho0
+  USE casim_cpm_mod,   ONLY: cl_cpm, cpv_cpm, ci_cpm, L_con_0, L_fus_0
 
   implicit none
   private
@@ -120,7 +121,7 @@ contains
       do k = k_ml,1,-1
         if ( a .gt. 0.0 ) then
           v=a_v*(2.0*a*100.0)**b_v * sqrt(rho0/rhoa(k)) !diam in cm
-          da=mason_melt(a,a0,dz_in(k),MAX(t(k)-T0,0.0),v,rhoi,rhoa(k)) !stop T going negative if layers cool below
+          da=mason_melt(a,a0,dz_in(k),MAX(t(k)-T0,0.0),t(k),v,rhoi,rhoa(k)) !stop T going negative if layers cool below
           a=a-da
         end if
       end do
@@ -177,15 +178,17 @@ contains
   !==================
   ! Mason melting
   !==================
-  function mason_melt(a,a0,dz,t,v,rhoi,rhoa) result(da)
-    real(wp), intent(in) :: a,a0,dz,t,rhoi,rhoa,v
-    real(wp) :: da, C, Re, beta
+  function mason_melt(a,a0,dz,t,temp,v,rhoi,rhoa) result(da)
+    real(wp), intent(in) :: a,a0,dz,t,temp,rhoi,rhoa,v
+    real(wp) :: da, C, Re, beta, L_con, L_fus
     beta=0.0 ! ignore condensation/evap
+    L_con = L_con_0 - (cl_cpm - cpv_cpm)*temp
+    L_fus = L_fus_0 - (ci_cpm - cl_cpm)*temp
     
     Re=v*(2*a)/visc*rhoa
     C=1.6+0.3*Re**0.5
-    da=(Kw0*t*dz/Lf/rhoi/v)/ &
-      ((a0-a)*a/a0+(Kw0/(C*(Ka+Lv*Dv*beta)))*a**2/a0)
+    da=(Kw0*t*dz/L_fus/rhoi/v)/ &
+      ((a0-a)*a/a0+(Kw0/(C*(Ka+L_con*Dv*beta)))*a**2/a0)
 
   end function mason_melt
 
